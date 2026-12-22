@@ -1,0 +1,12 @@
+# Changelog
+
+ctlkit is `v0`: the API can change between minor versions. Tools pin an exact version.
+
+## [Unreleased]
+
+First packages, moved from the tools:
+
+- `sshsig`, `version` and `private` (the file-safety helpers), identical to the copies the tools carry.
+- `output`, the superset of the tools' copies: awxctl's (notes, summary, `--fields`, time zones, terminal-safe text)
+  plus falconctl's `Truncated` and amxctl's comma-separated lists in tables. Exit codes 0 to 8 are shared; a
+  tool's own codes (9 and up) get their error kind through `ExtraKinds`. `Reset` clears every per-run setting.
