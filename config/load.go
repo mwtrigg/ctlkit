@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,6 +31,15 @@ type Secret[T any] struct {
 	Field func(*T) *string
 }
 
+// Endpoint is an address besides url that a sign-in secret is sent to, such as a
+// login server. <TOOL>_<Env> overrides it.
+type Endpoint[T any] struct {
+	Env   string
+	Field func(*T) *string
+	// Default is the address used when the context has none.
+	Default string
+}
+
 // Tool describes one tool's configuration. T is its context type, which embeds Context.
 type Tool[T any] struct {
 	// Name is the command: it gives the file (~/.config/<name>/config.yaml) and the
@@ -40,6 +50,9 @@ type Tool[T any] struct {
 
 	// Secrets are the sign-in secrets besides api_token.
 	Secrets []Secret[T]
+	// LoginEndpoints are the other addresses the Secrets are sent to. Leave their
+	// variables out of Env: they are applied here, with the same refusal as url.
+	LoginEndpoints []Endpoint[T]
 	// SecretHint tells the user what to set in the environment when a url from the
 	// environment is refused. Empty means <NAME>_API_TOKEN.
 	SecretHint string
@@ -221,13 +234,12 @@ func (t Tool[T]) lowerTier(c *Context, name string) error {
 	return nil
 }
 
-// connection applies the url and the credentials from the environment, and
-// refuses a url that would receive credentials stored for another host.
+// connection applies the addresses and the credentials from the environment, and
+// refuses an address that would receive credentials stored for another one.
 func (t Tool[T]) connection(ctx *T, name string) error {
 	c := t.Shared(ctx)
-	redirected := false
+	fileURL := c.URL
 	if v := t.getenv("URL"); v != "" {
-		redirected = c.URL != "" && strings.TrimRight(v, "/") != strings.TrimRight(c.URL, "/")
 		c.URL = v
 	}
 
@@ -245,15 +257,66 @@ func (t Tool[T]) connection(ctx *T, name string) error {
 		}
 	}
 	// With a token, the secrets are not what gets sent.
-	if redirected && (storedToken || (storedSecret && c.APIToken == "")) {
-		hint := t.SecretHint
-		if hint == "" {
-			hint = t.EnvVar("API_TOKEN")
+	secretSent := storedSecret && c.APIToken == ""
+
+	if v := t.getenv("URL"); v != "" && (storedToken || secretSent) {
+		// A context without a url uses the default one, so its credentials belong there.
+		own := fileURL
+		if own == "" && t.DefaultURL != nil {
+			own = t.DefaultURL(ctx)
 		}
-		return fmt.Errorf("%w: %s points context %q at another host while its credentials come from the config file, which would send them there; unset %s, or give the credentials for that host in the environment too (%s)",
-			ErrNotConfigured, t.EnvVar("URL"), name, t.EnvVar("URL"), hint)
+		if own != "" && !sameAddress(v, own) {
+			return t.refused("URL", name)
+		}
+	}
+	for _, e := range t.LoginEndpoints {
+		field := e.Field(ctx)
+		v := t.getenv(e.Env)
+		if v == "" {
+			continue
+		}
+		own := *field
+		if own == "" {
+			own = e.Default
+		}
+		*field = v
+		if secretSent && !sameAddress(v, own) {
+			return t.refused(e.Env, name)
+		}
 	}
 	return nil
+}
+
+func (t Tool[T]) refused(suffix, name string) error {
+	hint := t.SecretHint
+	if hint == "" {
+		hint = t.EnvVar("API_TOKEN")
+	}
+	v := t.EnvVar(suffix)
+	return fmt.Errorf("%w: %s points context %q at another host while its credentials come from the config file, which would send them there; unset %s, or give the credentials for that host in the environment too (%s)",
+		ErrNotConfigured, v, name, v, hint)
+}
+
+// sameAddress compares two urls, ignoring what does not change where a request
+// goes: the case of the scheme and host, an explicit default port and a trailing
+// slash. Anything it cannot parse is compared as text.
+func sameAddress(a, b string) bool { return canonical(a) == canonical(b) }
+
+func canonical(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(raw, "/")
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	switch {
+	case u.Scheme == "https":
+		u.Host = strings.TrimSuffix(u.Host, ":443")
+	case u.Scheme == "http":
+		u.Host = strings.TrimSuffix(u.Host, ":80")
+	}
+	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
+	return u.String()
 }
 
 // settings applies the rest of the common environment variables.
