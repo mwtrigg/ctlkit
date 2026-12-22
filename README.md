@@ -10,14 +10,14 @@ own copy is the one that runs. The API is `v0` and can change; tools pin an exac
 
 | Package | What it holds |
 |---|---|
+| `config` | The config file and the active context: the settings every tool has, permission tiers, environment overrides (which can lower a tier but never raise it), refusing a url from the environment that would receive credentials stored for another host, and the flag > context `mode` > default rule for whether a change runs. A tool embeds `Context` in its own type and describes itself with a `Tool` value. |
 | `sshsig` | Verifies SSH signatures (`ssh-keygen -Y sign` output) made with ed25519 keys, standard library only. A tool uses it to check that a release's `checksums.txt` was signed by its release key before trusting the checksums. |
 | `version` | The build's version string: set by `-ldflags`, or taken from the module version for `go install module@version`, otherwise `dev`. |
 | `private` | `CheckDir` (a state directory must be the user's own and not writable by others) and `WriteFile` (owner-only, replaces what was there, never follows a symlink). |
 | `selfupdate` | `<tool> upgrade`: installs the latest GitHub release over the running binary after the checksums verify against the tool's compiled-in release key, the archive matches, the version is not older, and the new binary starts. One `Config` (tool name, repo, keys, and three small hooks for output) per tool. |
 | `output` | What a tool prints: flat rows as json, jsonl, table or csv, the `{data, meta}` envelope with notes, summary and truncation, `--fields` projection, time zones, terminal-safe text, and the exit codes 0 to 8 with their error kinds. |
 
-Also here: `selfupdate`, the `upgrade` command (below). Coming, in this order: the config core (contexts, permission tiers,
-and the flag > context mode > default rule for whether a change runs), then the plan and audit flow.
+Coming next: the plan and audit flow.
 
 ## Using it
 

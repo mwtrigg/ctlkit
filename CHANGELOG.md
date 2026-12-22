@@ -4,6 +4,10 @@ ctlkit is `v0`: the API can change between minor versions. Tools pin an exact ve
 
 ## [Unreleased]
 
+- `config`: the config file, the active context, permission tiers and the flag > context mode > default rule, from the
+  tools' copies. A tool embeds `Context` (and `Basic`, if it signs in with a username and password) and describes itself
+  with a `Tool` value. A world-readable file holding only a `client_secret` is now warned about too.
+
 ## [0.1.0] - 2026-12-22
 
 First packages, moved from the tools:
