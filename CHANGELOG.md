@@ -4,6 +4,8 @@ ctlkit is `v0`: the API can change between minor versions. Tools pin an exact ve
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 First packages, moved from the tools:
 
 - `sshsig`, `version` and `private` (the file-safety helpers), identical to the copies the tools carry.
