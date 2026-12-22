@@ -40,7 +40,7 @@ func setup(t *testing.T, yaml string) string {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	for _, k := range []string{"CONTEXT", "URL", "API_TOKEN", "PASSWORD", "PERMISSIONS", "INSECURE", "CA_FILE",
-		"BEFORE_STATE", "MODE", "STATE_KEEP", "STATE_DIR", "REGION"} {
+		"BEFORE_STATE", "MODE", "STATE_KEEP", "STATE_DIR", "REGION", "LOGIN_URL"} {
 		t.Setenv("EXCTL_"+k, "")
 	}
 	path, err := tool.Path()
@@ -230,5 +230,74 @@ func TestWriteCurrentContextKeepsTheRest(t *testing.T) {
 	}
 	if name, err := tool.ActiveContextName(""); err != nil || name != "basic" {
 		t.Fatalf("%q %v", name, err)
+	}
+}
+
+func TestContextOnTheDefaultURLKeepsItsCredentials(t *testing.T) {
+	d := tool
+	d.DefaultURL = func(*testContext) string { return "https://default.example.com" }
+	const file = "current_context: a\ncontexts:\n  a:\n    api_token: t\n"
+	setup(t, file)
+	t.Setenv("EXCTL_URL", "https://other.example.com")
+	if _, _, err := d.Load(""); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("the stored token would go to another host: %v", err)
+	}
+	t.Setenv("EXCTL_URL", "HTTPS://Default.example.com:443/")
+	if _, _, err := d.Load(""); err != nil {
+		t.Fatalf("the same address: %v", err)
+	}
+}
+
+func TestSameAddress(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{"https://a.example", "HTTPS://A.Example:443/", true},
+		{"http://a.example:80", "http://a.example", true},
+		{"https://a.example/api/", "https://a.example/api", true},
+		{"https://a.example", "http://a.example", false},
+		{"https://a.example", "https://a.example:8443", false},
+		{"https://a.example:80", "https://a.example", false},
+		{"https://a.example", "https://a.example.other.example", false},
+		{"https://a.example", "https://a.example@other.example", false},
+		{"https://a.example/one", "https://a.example/One", false},
+		{"a.example", "other.example", false},
+	} {
+		if got := sameAddress(tc.a, tc.b); got != tc.same {
+			t.Errorf("%q and %q: got %v", tc.a, tc.b, got)
+		}
+	}
+}
+
+func TestLoginEndpointDoesNotReceiveStoredSecrets(t *testing.T) {
+	d := tool
+	d.LoginEndpoints = []Endpoint[testContext]{{Env: "LOGIN_URL", Default: "https://login.example.com",
+		Field: func(c *testContext) *string { return &c.Region }}}
+	for _, tc := range []struct {
+		name, login string
+		env         map[string]string
+		context     string
+		refused     bool
+	}{
+		{"stored password", "https://other.example.com", nil, "basic", true},
+		{"the default itself", "https://login.example.com/", nil, "basic", false},
+		{"password from the environment", "https://other.example.com", map[string]string{"PASSWORD": "x"}, "basic", false},
+		{"a token is used instead", "https://other.example.com", nil, "lab", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup(t, base)
+			t.Setenv("EXCTL_LOGIN_URL", tc.login)
+			for k, v := range tc.env {
+				t.Setenv("EXCTL_"+k, v)
+			}
+			_, c, err := d.Load(tc.context)
+			if tc.refused != errors.Is(err, ErrNotConfigured) || (!tc.refused && err != nil) {
+				t.Fatalf("refused=%v, got %v", tc.refused, err)
+			}
+			if err == nil && c.Region != tc.login {
+				t.Fatalf("the override was not applied: %q", c.Region)
+			}
+		})
 	}
 }
